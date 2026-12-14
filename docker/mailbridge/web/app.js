@@ -763,8 +763,9 @@ function renderMCP() {
       'What mail says is written by other people, and a message can be worded to steer an assistant: ' +
       'allow sending only for assistants that ask you first.'),
     toggle('change', 'Change mail', 'Mark as read or starred, move, label, make and remove folders, save drafts, ' +
-      'and move messages to the trash.'),
-    toggle('send', 'Send mail', 'Send messages and drafts from your addresses.'),
+      'and move messages to the trash: one by one, or everything a search finds at once.'),
+    toggle('send', 'Send mail', 'Send messages and drafts from your addresses, unsubscribe from mailing lists ' +
+      'and answer invitations to meetings.'),
     toggle('delete', 'Delete for good', 'Remove messages in the trash and drafts permanently, and empty the trash and spam. ' +
       'While this is off, deleting means moving to the trash.',
       'Let assistants delete mail for good? What they delete that way cannot be brought back.'));

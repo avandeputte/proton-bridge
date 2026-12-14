@@ -109,9 +109,15 @@ type mailStore struct {
 	connect func(ctx context.Context) (*imapclient.Client, net.Conn, error)
 	// submit hands a message to bridge for sending.
 	submit func(ctx context.Context, login mailLogin, from string, rcpt []string, msg []byte) error
+	// oneClick sends the request by which a mailing list is left without
+	// opening a page. It returns the status of the answer and where the
+	// answer points, if anywhere.
+	oneClick func(ctx context.Context, link string) (int, string, error)
 	// dovecot says that mail is read from the Dovecot copy, which reaches
 	// Proton with the next run of the sync.
 	dovecot bool
+	// syncStatus says how far that copy is, for each mailbox.
+	syncStatus func() map[string]SyncStatus
 
 	mu    sync.Mutex
 	conns map[string]*mailConn
@@ -204,6 +210,9 @@ func newMailStore(cfg Config, bridge mailBackend) *mailStore {
 		}
 		return nil
 	}
+
+	web := publicClient()
+	s.oneClick = func(ctx context.Context, link string) (int, string, error) { return oneClick(ctx, web, link) }
 	return s
 }
 

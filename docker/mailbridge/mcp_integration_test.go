@@ -422,4 +422,115 @@ func mailFlow(t *testing.T, l *mailLab, address string, smtp *fakeSubmission) {
 		// Not every server keeps marks of its own, and nothing depends on this one.
 		t.Log("this server does not keep the forwarded mark")
 	}
+
+	// --- a mailing list, from its arrival to its end ----------------------------
+	a = ok(t, cs, "list_new_messages", nil)
+	checkpoint, _ := a.data["checkpoint"].(string)
+	if checkpoint == "" || len(a.data["messages"].([]any)) != 0 {
+		t.Fatalf("a first look for new mail: %v", a.data)
+	}
+	const digest = "Digest <digest@lists.example>"
+	now := time.Now()
+	inbox, work := len(l.uids("INBOX")), len(l.uids("Folders/Work"))
+	for i := range 4 {
+		l.add("INBOX", note(digest, address, fmt.Sprintf("Digest %d", i+1), now.Add(time.Duration(i-40)*time.Minute), "List-Unsubscribe: <mailto:leave@lists.example?subject=leave>"))
+	}
+	l.add("Folders/Work", note(digest, address, "Digest for work", now.Add(-50*time.Minute)))
+	l.add("Sent", note(address, "Carol Reed <carol@example.org>", "Plans", now.Add(-time.Hour)), imap.FlagSeen)
+
+	a = ok(t, cs, "list_new_messages", map[string]any{"after": checkpoint})
+	if got := strings.Join(subjects(a), " | "); got != "Digest 1 | Digest 2 | Digest 3 | Digest 4" {
+		t.Errorf("what arrived since the checkpoint: %s", got)
+	}
+	if a = ok(t, cs, "list_new_messages", map[string]any{"after": a.data["checkpoint"]}); len(a.data["messages"].([]any)) != 0 {
+		t.Errorf("after the new checkpoint: %v", a.data)
+	}
+	a = ok(t, cs, "list_new_messages", map[string]any{"minutes": 39})
+	if got := strings.Join(subjects(a), " | "); got != "Digest 3 | Digest 4" {
+		t.Errorf("what arrived in the last 39 minutes: %s", got)
+	}
+
+	a = ok(t, cs, "list_top_senders", map[string]any{"all_folders": true, "since": now.Add(-48 * time.Hour).Format("2006-01-02")})
+	top, _ := a.data["senders"].([]any)
+	if len(top) == 0 {
+		t.Fatalf("nobody sent mail lately: %v", a.data)
+	}
+	if first := top[0].(map[string]any); first["sender"] != "digest@lists.example" || first["name"] != "Digest" || first["messages"] != 5.0 ||
+		first["unread"] != 5.0 || first["unsubscribe"] != true || first["newest"].(map[string]any)["subject"] != "Digest 4" {
+		t.Errorf("the sender with the most mail: %v", first)
+	}
+	a = ok(t, cs, "find_addresses", map[string]any{"query": "carol"})
+	if found, _ := a.data["addresses"].([]any); len(found) == 0 || found[0].(map[string]any)["address"] != "carol@example.org" || found[0].(map[string]any)["sent"] != 1.0 {
+		t.Errorf("looking for carol: %v", a.data)
+	}
+
+	everything := map[string]any{"from": "digest", "all_folders": true}
+	with := func(base map[string]any, more map[string]any) map[string]any {
+		out := map[string]any{}
+		for _, m := range []map[string]any{base, more} {
+			for k, v := range m {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	a = ok(t, cs, "bulk_update_messages", with(everything, map[string]any{"action": "trash", "dry_run": true}))
+	if !strings.Contains(a.text, "5 messages match in all folders (INBOX 4, Folders/Work 1)") || !strings.Contains(a.text, "Digest 4") || len(l.uids("INBOX")) != inbox+4 {
+		t.Errorf("a dry run: %s", a.text)
+	}
+	if a = ok(t, cs, "bulk_update_messages", with(everything, map[string]any{"action": "mark_read"})); a.text != "Marked 5 messages as read (INBOX 4, Folders/Work 1)." {
+		t.Errorf("marking all of it as read: %s", a.text)
+	}
+	if a = ok(t, cs, "bulk_update_messages", with(everything, map[string]any{"action": "mark_read"})); !strings.Contains(a.text, "nothing was changed") {
+		t.Errorf("marking all of it as read again: %s", a.text)
+	}
+	labelled := len(l.uids("Labels/Todo"))
+	a = ok(t, cs, "bulk_update_messages", map[string]any{"from": "digest", "action": "add_label", "label": "Todo"})
+	if a.text != "Added the label Labels/Todo to 4 messages." || len(l.uids("Labels/Todo")) != labelled+4 {
+		t.Errorf("labelling the digests: %s", a.text)
+	}
+	a = ok(t, cs, "bulk_update_messages", map[string]any{"from": "digest", "action": "remove_label", "label": "Todo"})
+	if a.text != "Took the label Labels/Todo off 4 messages." || len(l.uids("Labels/Todo")) != labelled || len(l.uids("INBOX")) != inbox+4 {
+		t.Errorf("taking the label off the digests: %s", a.text)
+	}
+
+	newest := uint32(top[0].(map[string]any)["newest"].(map[string]any)["uid"].(float64))
+	a = ok(t, cs, "unsubscribe", map[string]any{"folder": "INBOX", "uid": newest})
+	sent = last()
+	if len(sent.to) != 1 || !strings.Contains(sent.to[0], "leave@lists.example") || !strings.Contains(sent.from, address) || !strings.Contains(sent.msg, "Subject: leave") {
+		t.Errorf("unsubscribing said %q and sent from %s to %v:\n%s", a.text, sent.from, sent.to, sent.msg)
+	}
+
+	archived := len(l.uids("Archive"))
+	a = ok(t, cs, "bulk_update_messages", with(everything, map[string]any{"action": "move", "destination": "archive"}))
+	if a.text != "Moved 5 messages to Archive (INBOX 4, Folders/Work 1)." || len(l.uids("INBOX")) != inbox || len(l.uids("Folders/Work")) != work || len(l.uids("Archive")) != archived+5 {
+		t.Errorf("archiving all of it: %s", a.text)
+	}
+	a = ok(t, cs, "bulk_update_messages", map[string]any{"from": "digest", "folder": "archive", "before": now.Add(48 * time.Hour).Format("2006-01-02"), "action": "trash"})
+	if a.text != "Moved 5 messages to Trash." || len(l.uids("Archive")) != archived || len(l.uids("Trash")) != 5 {
+		t.Errorf("binning all of it: %s", a.text)
+	}
+
+	// --- an invitation -----------------------------------------------------------
+	invite := l.add("INBOX", invitation("REQUEST", address, ""))
+	a = ok(t, cs, "get_invitation", map[string]any{"folder": "INBOX", "uid": invite})
+	if !strings.Contains(a.text, "What: Planning, part two") || !strings.Contains(a.text, "This mailbox is invited as "+address) {
+		t.Errorf("the invitation:\n%s", a.text)
+	}
+	ok(t, cs, "respond_to_invitation", map[string]any{"folder": "INBOX", "uid": invite, "response": "tentative"})
+	sent = last()
+	if p, err = parseMail([]byte(sent.msg)); err != nil || len(p.Parts) != 1 || len(sent.to) != 1 || !strings.Contains(sent.to[0], "dan@example.org") ||
+		!strings.Contains(strings.ReplaceAll(string(p.Parts[0].Data), "\r\n ", ""), "PARTSTAT=TENTATIVE") {
+		t.Errorf("the answer to the invitation (%v) went to %v:\n%s", err, sent.to, sent.msg)
+	}
+	if !flagged("INBOX", invite, imap.FlagAnswered) {
+		t.Error("the invitation is not marked as answered")
+	}
+
+	if l.store.dovecot {
+		a = ok(t, cs, "get_sync_status", nil)
+		if boxes, _ := a.data["mailboxes"].([]any); len(boxes) != 1 || boxes[0].(map[string]any)["account"] != address {
+			t.Errorf("the state of the copy: %v", a.data)
+		}
+	}
 }

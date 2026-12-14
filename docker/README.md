@@ -487,7 +487,8 @@ directory to free the space.
 ## MCP server: an AI assistant for your mail (optional)
 
 The container can let an AI assistant work on the mail of the accounts that
-are signed in: search and read, file and label, write drafts and send. It
+are signed in: search and read, file and label, clean up in bulk, write
+drafts and send, unsubscribe from mailing lists and answer invitations. It
 speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), so
 any assistant that takes an MCP server over HTTP can use it. It is off until
 you switch it on.
@@ -552,8 +553,8 @@ decide what else:
 
 | Switch | At first | Allows |
 |---|---|---|
-| **Change mail** | on | Marking as read or starred, moving, labels, making, renaming and removing folders, saving drafts, and moving messages to the trash. |
-| **Send mail** | on | Sending messages and drafts from the addresses of the account. |
+| **Change mail** | on | Marking as read or starred, moving, labels, making, renaming and removing folders, saving drafts, and moving messages to the trash: one by one, or everything a search finds at once. |
+| **Send mail** | on | Sending messages and drafts from the addresses of the account, unsubscribing from mailing lists, and answering invitations to meetings. |
 | **Delete for good** | off | Removing messages in the trash and the drafts permanently, and emptying the trash and spam. While it is off, deleting means moving to the trash. |
 
 A switch that is off takes the tools behind it away, for assistants that are
@@ -567,21 +568,37 @@ connected already as well. These are the tools:
 | `get_message` | One message as text: sender, recipients, date, subject, marks, the list of attachments and the text. HTML mail is turned into text; the HTML or the source with all headers on request. Long messages come in pieces. |
 | `get_attachment` | One attachment: text as text, pictures as pictures, anything else as a file. Up to 8 MB. |
 | `get_thread` | The other messages of a conversation, wherever they are filed. |
+| `list_new_messages` | What arrived in a folder since the last look, for an assistant that checks the inbox on a schedule. Each answer carries a checkpoint for the next call; or it lists what arrived in the last so many minutes. |
+| `list_top_senders` | Who the mail in a folder, or in all folders, is from: messages and unread messages for each sender or domain, since when, how much room they take, and whether the sender can be unsubscribed from. Where a clean-up starts. |
+| `find_addresses` | Finds somebody's address by part of their name, among the people you wrote to or got mail from. Proton's contacts do not come through bridge, so this looks through mail. |
+| `get_invitation` | Reads the invitation to a meeting in a message: what, when, where, who organizes it, who is invited and what they answered. |
+| `get_sync_status` | Only in Dovecot mode: whether the copy of the mail is in step with Proton, and whether the sync waits for your approval. |
 | `mark_messages` | Read or unread, starred or not. |
 | `move_messages` | To another folder: archive, spam, back to the inbox, a folder of yours. |
 | `label_messages` | Adds a label or takes it off. |
 | `delete_messages` | To the trash. With *Delete for good*: out of the trash or the drafts, permanently. |
+| `bulk_update_messages` | Does one thing to every message a search finds, however many: mark as read or unread, star or unstar, move, bin, add a label or take one off. A dry run counts and shows what it would change. Searching all folders leaves the drafts, spam and the trash alone, and a whole folder is only changed when that is said outright. |
 | `create_folder`, `rename_folder`, `delete_folder` | Folders and labels of your own. A folder is only removed when it is empty. |
 | `save_draft` | Writes a message, an answer or a forward into the drafts, or replaces a draft. |
 | `send_message` | Sends a new message, an answer or a forward, with text, HTML and attachments. |
 | `send_draft` | Sends a draft as it is. |
+| `unsubscribe` | Leaves the mailing list a message came from, the way the message says to: by a request to the web address of the list, or else by a message to the address it names. Lists that can only be left on a web page get their link handed to you. |
+| `respond_to_invitation` | Accepts or declines an invitation, or answers maybe, by mail to the organizer in the form calendars understand. Nothing is entered in Proton Calendar, which bridge cannot reach. |
 | `empty_folder` | Empties the trash or spam. Only with *Delete for good*. |
 
 Answers quote the message they answer, go to the people it came from and are
 filed with its conversation. Attachments can come from the assistant or be
 taken from a message in the mailbox. Sent mail is filed in *Sent* by bridge.
-A message is at most 25 MB with its attachments, and one call changes at most
-500 messages.
+A message is at most 25 MB with its attachments. One call changes at most 500
+messages that are named one by one; `bulk_update_messages` has no such limit,
+and says how to go on when a call runs out of time.
+
+The server also offers four **prompts**, which are requests written out in
+full. Clients show them as commands to pick; in Claude Code they are
+`/mcp__mailbridge__triage_inbox`, `…summarize_recent_mail`,
+`…clean_up_mailbox` and `…draft_replies`. Each tells the assistant to show
+you what it proposes before it changes anything. The last two are only there
+with *Change mail* on.
 
 Every change an assistant makes is written to the container log, as lines
 that start with `MCP:`. They say what was done to how many messages in which
@@ -599,6 +616,11 @@ folder, and nothing of what the messages say.
   you before it sends or deletes, and leave *Send mail* off if yours does not.
   With *Send mail* off, no mail leaves through this server; what an assistant
   does elsewhere with what it has read is up to the assistant.
+- **Unsubscribing sends a request to an address that the message names.** So
+  does every mail program with an unsubscribe button. Such a request only
+  goes out over HTTPS to addresses on the internet, never to your own
+  network or the container, and it is not followed elsewhere. It is part of
+  *Send mail*: with that off, nothing is requested.
 - **Proton removes for good only from the trash and the drafts.** That is why
   spam is emptied through the trash, and why the tools refuse to remove
   messages for good anywhere else.
