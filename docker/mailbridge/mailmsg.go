@@ -18,8 +18,11 @@ import (
 // mailPart is a part of a message that is not its text: an attachment, or
 // a picture shown inside the text.
 type mailPart struct {
-	Filename  string
-	Type      string
+	Filename string
+	Type     string
+	// Params are parameters of the type that matter to who gets the part,
+	// in a message that is written here.
+	Params    map[string]string
 	ContentID string
 	Inline    bool
 	Data      []byte
@@ -469,7 +472,7 @@ func (o *outgoing) build(withBcc bool) ([]byte, error) {
 			} else {
 				mediaType = "application/octet-stream"
 			}
-			ah.SetContentType(mediaType, nil)
+			ah.SetContentType(mediaType, a.Params)
 			ah.SetFilename(a.Filename)
 			w, err := mw.CreateAttachment(ah)
 			if err != nil {

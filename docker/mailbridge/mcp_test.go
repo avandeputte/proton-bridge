@@ -479,7 +479,7 @@ func TestMCPSwitches(t *testing.T) {
 			if tool.Description == "" || tool.Annotations == nil || tool.Annotations.Title == "" {
 				t.Errorf("%s is not described", tool.Name)
 			}
-			reading := strings.HasPrefix(tool.Name, "list_") || strings.HasPrefix(tool.Name, "get_") || strings.HasPrefix(tool.Name, "search_")
+			reading := strings.HasPrefix(tool.Name, "list_") || strings.HasPrefix(tool.Name, "get_") || strings.HasPrefix(tool.Name, "search_") || strings.HasPrefix(tool.Name, "find_")
 			if tool.Annotations.ReadOnlyHint != reading {
 				t.Errorf("%s: read only is %t", tool.Name, tool.Annotations.ReadOnlyHint)
 			}
@@ -492,9 +492,11 @@ func TestMCPSwitches(t *testing.T) {
 		sort.Strings(out)
 		return out
 	}
-	reading := []string{"get_attachment", "get_message", "get_thread", "list_accounts", "list_folders", "search_messages"}
-	changing := []string{"create_folder", "delete_folder", "delete_messages", "label_messages", "mark_messages", "move_messages", "rename_folder", "save_draft"}
-	sending := []string{"send_draft", "send_message"}
+	reading := []string{"find_addresses", "get_attachment", "get_invitation", "get_message", "get_thread", "list_accounts", "list_folders",
+		"list_new_messages", "list_top_senders", "search_messages"}
+	changing := []string{"bulk_update_messages", "create_folder", "delete_folder", "delete_messages", "label_messages", "mark_messages",
+		"move_messages", "rename_folder", "save_draft"}
+	sending := []string{"respond_to_invitation", "send_draft", "send_message", "unsubscribe"}
 	all := func(lists ...[]string) string {
 		var out []string
 		for _, l := range lists {

@@ -332,6 +332,9 @@ func main() {
 
 	// The MCP server works on mail the way mail clients do, inside the container.
 	mail := newMailStore(cfg, bridge)
+	if syncer != nil {
+		mail.syncStatus = syncer.Status
+	}
 	run(mail.Run)
 
 	if err := serveWeb(ctx, &server{cfg: cfg, auth: auth, bridge: bridge, syncer: syncer, certs: certs, acme: acme, ports: ports,
