@@ -28,6 +28,7 @@ type Config struct {
 	TLSCert    string
 	TLSKey     string
 	Password   string // optional fixed web UI password
+	MCPToken   string // optional fixed access token for the MCP server, which also switches it on
 	IMAPListen []string
 	SMTPListen []string
 	IMAPPort   string // port shown to the user (the one published on the host)
@@ -202,6 +203,19 @@ func loadConfig() Config {
 		c.Password = strings.TrimRight(string(data), "\r\n")
 	}
 
+	c.MCPToken = strings.TrimSpace(env("MAILBRIDGE_MCP_TOKEN", ""))
+	if file := env("MAILBRIDGE_MCP_TOKEN_FILE", ""); file != "" {
+		data, err := os.ReadFile(file) //nolint:gosec
+		if err != nil {
+			log.Fatalf("cannot read MAILBRIDGE_MCP_TOKEN_FILE: %v", err)
+		}
+		c.MCPToken = strings.TrimSpace(string(data))
+	}
+	if c.MCPToken != "" && len(c.MCPToken) < minMCPToken {
+		// It is the only thing between the network and all mail.
+		log.Fatalf("MAILBRIDGE_MCP_TOKEN must be at least %d characters long: use a long random one, such as the output of \"openssl rand -hex 32\"", minMCPToken)
+	}
+
 	switch c.TLSMode {
 	case "on", "off":
 	case "true", "1", "yes":
@@ -316,7 +330,12 @@ func main() {
 		bridge.notify("error", "%s", problem)
 	}
 
-	if err := serveWeb(ctx, &server{cfg: cfg, auth: auth, bridge: bridge, syncer: syncer, certs: certs, acme: acme, ports: ports, public: NewPublic(cfg)}); err != nil {
+	// The MCP server works on mail the way mail clients do, inside the container.
+	mail := newMailStore(cfg, bridge)
+	run(mail.Run)
+
+	if err := serveWeb(ctx, &server{cfg: cfg, auth: auth, bridge: bridge, syncer: syncer, certs: certs, acme: acme, ports: ports,
+		public: NewPublic(cfg), mcp: NewMCP(cfg, mail)}); err != nil {
 		log.Printf("web server stopped: %v", err)
 		stop()
 	}

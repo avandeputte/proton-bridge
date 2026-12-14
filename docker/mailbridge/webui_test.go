@@ -404,7 +404,8 @@ func newWebTest(t *testing.T, cfg Config) *webTest {
 		wg.Wait()
 	})
 	ports := testPorts(t, ctx, &wg, cfg, svcIMAP, svcSMTP)
-	s := &server{cfg: cfg, auth: auth, bridge: NewBridge(cfg), certs: certs, acme: NewACME(cfg, certs), ports: ports, public: NewPublic(cfg)}
+	s := &server{cfg: cfg, auth: auth, bridge: NewBridge(cfg), certs: certs, acme: NewACME(cfg, certs), ports: ports, public: NewPublic(cfg),
+		mcp: NewMCP(cfg, newMailStore(cfg, NewBridge(cfg)))}
 	return &webTest{t: t, s: s, handler: s.routes()}
 }
 

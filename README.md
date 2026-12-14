@@ -39,6 +39,12 @@ container sits behind a reverse proxy
 profiles that set the account up in Mail on iPhone, iPad and Mac
 ([set-up with a profile](docker/README.md#iphone-ipad-and-mac-set-up-with-a-profile)).
 
+The container can also be an [MCP](https://modelcontextprotocol.io) server:
+switched on in the web UI, it lets an AI assistant such as Claude Code search,
+read, file, draft and send mail, behind an access token of its own and
+switches for what the assistant may do. See
+[MCP server](docker/README.md#mcp-server-an-ai-assistant-for-your-mail-optional).
+
 ## What is in this repository
 
 | Path | Contents |

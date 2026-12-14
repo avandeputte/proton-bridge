@@ -35,6 +35,7 @@ type server struct {
 	acme   *ACME
 	ports  *Ports
 	public *Public
+	mcp    *MCP
 }
 
 // mailHost is the server name mail clients are told to use: the one that
@@ -321,6 +322,7 @@ func (s *server) routes() http.Handler {
 			PortDefaults      map[string]string     `json:"portDefaults"`
 			Public            PublicSettings        `json:"public"`
 			PublicDefaults    map[string]string     `json:"publicDefaults"`
+			MCP               MCPStatus             `json:"mcp"`
 		}{
 			State: s.bridge.Snapshot(),
 			Connection: map[string]string{
@@ -342,6 +344,7 @@ func (s *server) routes() http.Handler {
 			PortDefaults: map[string]string{
 				"imap": s.cfg.IMAPPort, "imaps": s.cfg.IMAPSPort, "smtp": s.cfg.SMTPPort,
 			},
+			MCP:    s.mcp.Status(),
 			Public: s.public.Settings(),
 			// What applies while a field of the form is left empty.
 			PublicDefaults: map[string]string{
@@ -615,6 +618,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/bridge/repair", s.api(true, func(w http.ResponseWriter, _ *http.Request) {
 		writeResult(w, s.bridge.Repair())
 	}))
+
+	s.mcpRoutes(mux)
 
 	handler := headers(mux)
 	// Under a sub-path of a reverse proxy. Some proxies pass the path on as
