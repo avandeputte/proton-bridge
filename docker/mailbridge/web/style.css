@@ -131,3 +131,7 @@ a:not(.button) { color: var(--accent); }
 }
 .ports input.wide { width: 100%; max-width: 30em; }
 .offscreen { position: fixed; opacity: 0; }
+.mcp-access { display: grid; gap: 10px; margin: 4px 0 18px; padding: 14px 0 0; border-top: 1px solid var(--border); }
+.mcp-access pre { margin: 0; }
+#mcp h3 { margin: 0 0 6px; word-break: normal; }
+#mcp .setting:first-of-type { border-top: 0; }

@@ -105,6 +105,7 @@ const revealed = new Set();   // account ids whose bridge password is visible
 let rendered = {};            // last rendered JSON per section, to avoid needless re-renders
 let logsOpen = false;
 let needsSetup = false;       // no password was chosen for this page yet
+let mcpToken = '';            // an MCP access token that was just made: shown until the page is left
 
 function show(view) {
   for (const v of ['view-loading', 'view-signin', 'view-setup', 'view-app']) $(v).hidden = v !== view;
@@ -116,6 +117,7 @@ function showSignIn() {
   state = null;
   rendered = {};
   revealed.clear();
+  mcpToken = '';
   if (needsSetup) {
     if (!$('view-setup').hidden) return;
     show('view-setup');
@@ -170,6 +172,7 @@ function render() {
   if (changed('settings', [state.settings, state.status, state.dovecot])) renderSettings();
   if (changed('ports', [state.ports, state.portDefaults, state.public, state.publicDefaults, state.dovecot])) renderPorts();
   if (changed('cert', [state.certificate, state.mailCertificate, state.acme, state.acmeLocked, state.dovecot, state.publicURL])) renderCertificate();
+  if (changed('mcp', [state.mcp, state.publicURL, state.certificate.origin, state.dovecot, mcpToken])) renderMCP();
   if (changed('password', state.canChangePassword)) renderPassword();
 }
 
@@ -686,6 +689,86 @@ function renderSettings() {
       'Lets bridge reach Proton through third-party DNS-over-HTTPS if the direct route is blocked.'),
     h('p', { class: 'muted small' }, 'Credentials are stored with the "' + (s.keychain || 'unknown') + '" keychain inside the data volume.'),
   ].filter(Boolean));
+}
+
+// The MCP server: mail tools for an AI assistant, behind a token of their own.
+function renderMCP() {
+  const m = state.mcp;
+  const save = (input, patch, okMsg) => act(input, async () => {
+    const res = await api('POST', 'api/mcp', { enabled: m.enabled, change: m.change, send: m.send, delete: m.delete, ...patch });
+    if (res.token) mcpToken = res.token;
+  }, okMsg || 'Saved');
+  const toggle = (key, title, help, confirmMsg) => {
+    const id = 'mcp-' + key;
+    const input = h('input', { type: 'checkbox', id, checked: !!m[key] });
+    input.addEventListener('change', () => {
+      if (input.checked && confirmMsg && !confirm(confirmMsg)) { input.checked = false; return; }
+      save(input, { [key]: input.checked }, key === 'enabled' ? (input.checked ? 'MCP server is on' : 'MCP server is off') : 'Saved');
+    });
+    return h('div', { class: 'setting' }, input, h('label', { for: id }, title, h('span', { class: 'muted' }, help)));
+  };
+
+  const parts = [
+    h('p', { class: 'muted' }, 'Lets an AI assistant work on the mail of the accounts signed in here: search and read, ' +
+      'file and label, write drafts and send. Any assistant that speaks the Model Context Protocol (MCP) over HTTP and ' +
+      'can send an access token connects, such as Claude Code.'),
+    toggle('enabled', 'MCP server', m.enabled ? 'On. Switching it off turns every assistant away at once.'
+      : 'Off. Switching it on makes an access token, which is the key to all mail here.'),
+  ];
+  if (!m.enabled) {
+    $('mcp').replaceChildren(...parts);
+    return;
+  }
+
+  // The address as assistants reach it: next to this page.
+  const base = state.publicURL ? state.publicURL.replace(/\/+$/, '') + '/' : new URL('.', location.href).href;
+  const url = base + 'mcp';
+  const token = mcpToken || '<access token>';
+  const command = 'claude mcp add --transport http mailbridge ' + url + ' --header "Authorization: Bearer ' + token + '"';
+  const copy = (label, text) => h('button', { type: 'button', onclick: () => copyText(text) }, label);
+
+  const access = h('div', { class: 'mcp-access' },
+    h('div', {}, 'Address: ', h('code', {}, url), ' ', copy('Copy', url)));
+  if (m.tokenFixed) {
+    access.append(h('div', { class: 'muted small' },
+      'The access token is set through the MAILBRIDGE_MCP_TOKEN environment variable of the container.'));
+  } else if (mcpToken) {
+    access.append(
+      h('div', {}, 'Access token: ', h('code', {}, mcpToken), ' ', copy('Copy', mcpToken)),
+      h('div', { class: 'small error' }, 'Copy the token now. It is not stored here and not shown again once you leave this page.'));
+  } else {
+    const renew = h('button', { type: 'button', onclick: () => {
+      if (!confirm('Make a new access token? The current one stops working at once, for every assistant that uses it.')) return;
+      act(renew, async () => { mcpToken = (await api('POST', 'api/mcp/token')).token; }, 'New access token made');
+    } }, 'Make a new token');
+    access.append(h('div', {}, 'Access token: made earlier and not kept here. ', renew));
+  }
+  access.append(
+    h('div', { class: 'small' }, 'Assistants send the token with every request, as the header ',
+      h('code', {}, 'Authorization: Bearer <access token>'), '. For Claude Code:'),
+    h('pre', {}, command),
+    h('div', { class: 'row' }, copy('Copy command', command)));
+  if (state.certificate.origin === 'self-signed' && url.startsWith('https:')) {
+    access.append(h('div', { class: 'muted small' }, 'This page has a self-signed certificate, which assistants refuse ' +
+      'unless they are told to trust it. With a certificate from Let\'s Encrypt (see Certificate above) they connect as they are.'));
+  }
+  if (state.dovecot) {
+    access.append(h('div', { class: 'muted small' }, 'In Dovecot mode the assistant works on the copy of the mail in this ' +
+      'container. What it changes reaches Proton with the next sync, and the limit on deletions applies to it as to any mail client.'));
+  }
+
+  parts.push(access,
+    h('h3', {}, 'What assistants may do'),
+    h('p', { class: 'muted small' }, 'They can always search and read all mail, attachments included. ' +
+      'What mail says is written by other people, and a message can be worded to steer an assistant: ' +
+      'allow sending only for assistants that ask you first.'),
+    toggle('change', 'Change mail', 'Mark as read or starred, move, label, make and remove folders, save drafts, ' +
+      'and move messages to the trash.'),
+    toggle('send', 'Send mail', 'Send messages and drafts from your addresses.'),
+    toggle('delete', 'Delete for good', 'Remove messages in the trash and drafts permanently, and empty the trash and spam. ' +
+      'While this is off, deleting means moving to the trash.',
+      'Let assistants delete mail for good? What they delete that way cannot be brought back.'));
+  $('mcp').replaceChildren(...parts);
 }
 
 function renderPassword() {

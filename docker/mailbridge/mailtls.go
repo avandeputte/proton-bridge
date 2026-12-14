@@ -78,14 +78,27 @@ func (p *mailProxy) upstreamTLS() (*tls.Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("cannot read bridge's certificate: %w", err)
 		}
-		block, _ := pem.Decode(data)
-		if block == nil || block.Type != "CERTIFICATE" {
-			return nil, errors.New("bridge's certificate is not PEM")
+		der, err := certificateDER(data)
+		if err != nil {
+			return nil, err
 		}
-		p.pinnedDER = block.Bytes
+		p.pinnedDER = der
 	}
-	want := p.pinnedDER
+	return pinnedTLSConfig(p.pinnedDER), nil
+}
 
+// certificateDER reads the certificate that bridge exported.
+func certificateDER(data []byte) ([]byte, error) {
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, errors.New("bridge's certificate is not PEM")
+	}
+	return block.Bytes, nil
+}
+
+// pinnedTLSConfig is the client configuration for a session with bridge,
+// which presents the certificate want.
+func pinnedTLSConfig(want []byte) *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		// Bridge's certificate is self-signed and issued for 127.0.0.1: it
@@ -97,7 +110,7 @@ func (p *mailProxy) upstreamTLS() (*tls.Config, error) {
 			}
 			return nil
 		},
-	}, nil
+	}
 }
 
 // forgetPinned makes the next session read bridge's certificate again, in

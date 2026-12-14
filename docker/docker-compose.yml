@@ -47,6 +47,10 @@ services:
       # MAILBRIDGE_ACME_DNS: "cloudflare"
       # CLOUDFLARE_DNS_API_TOKEN: "your-token"
       # MAILBRIDGE_ACME_SERVER: "staging"   # test certificates while you set it up
+      # MCP server: lets an AI assistant work on the mail. It is switched on in the web
+      # UI, which makes the access token. Set a token of your own here instead, and
+      # the server is on from the start. See docker/README.md.
+      # MAILBRIDGE_MCP_TOKEN: "at-least-24-random-characters"
     security_opt:
       - no-new-privileges:true
     cap_drop:
